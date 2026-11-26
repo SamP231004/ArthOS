@@ -6,6 +6,7 @@ import { Pressable, Switch, Text, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { Button, Card, ErrorNote, Input, T } from '@/components/ui';
+import { withLockPaused } from '@/lib/app-lock';
 import { money } from '@/lib/format';
 import { usd } from '@/lib/invest-meta';
 import { heldSummary, parseImport, SOURCES, US_SOURCES, withSince, type ImportItem, type Parsed, type SourceId } from '@/lib/import';
@@ -124,7 +125,7 @@ function Upload({ src, onBack, onParsed }: { src: (typeof SOURCES)[number]; onBa
   }
 
   async function pick() {
-    const r = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false, type: src.id === 'CAS' ? ['application/pdf'] : ['*/*'] });
+    const r = await withLockPaused(() => DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false, type: src.id === 'CAS' ? ['application/pdf'] : ['*/*'] }));
     if (r.canceled || !r.assets?.[0]) return;
     const next = { uri: r.assets[0].uri, name: r.assets[0].name ?? 'file' };
     setFile(next);

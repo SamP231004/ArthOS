@@ -5,6 +5,7 @@ import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'reac
 
 import { Screen } from '@/components/screen';
 import { Button, Card, ErrorNote, T } from '@/components/ui';
+import { withLockPaused } from '@/lib/app-lock';
 import { useParseText } from '@/lib/queries';
 import { readError, readText, scanAvailable, toDraft } from '@/lib/scan';
 import { alpha, F, R, S, useTheme } from '@/theme';
@@ -37,13 +38,15 @@ export default function ScanScreen() {
   async function pick(source: 'library' | 'camera') {
     setError(null);
     if (source === 'camera') {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      const perm = await withLockPaused(() => ImagePicker.requestCameraPermissionsAsync());
       if (!perm.granted) return setError('Camera permission is needed to photograph a receipt.');
     }
-    const res =
+    // the camera and gallery are screens the app opened itself: coming back from them doesn't ask for the fingerprint
+    const res = await withLockPaused(() =>
       source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+        ? ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
+        : ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 }),
+    );
     if (res.canceled || !res.assets?.[0]) return;
     const a = res.assets[0];
     setUri(a.uri);

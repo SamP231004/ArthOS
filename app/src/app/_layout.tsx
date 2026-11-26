@@ -11,8 +11,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { ConfirmHost } from '@/components/confirm';
+import { LockScreen } from '@/components/lock-screen';
 import { ShareIntentRouter } from '@/components/share-intent-router';
 import { ApiError } from '@/lib/api';
+import { useAppLock, watchAppLock } from '@/lib/app-lock';
 import { scanAvailable } from '@/lib/scan';
 import { useAuth, useHydrated } from '@/lib/auth-store';
 import { useTour } from '@/lib/tour';
@@ -69,7 +71,14 @@ function AppStack({ fontsLoaded, queryClient }: { fontsLoaded: boolean; queryCli
   useEffect(() => {
     loadTour();
   }, [loadTour]);
-  const isReady = hydrated && fontsLoaded && ready && tourSeen !== null;
+  const lockLoaded = useAppLock((l) => l.loaded);
+  const locked = useAppLock((l) => l.locked);
+  useEffect(() => {
+    useAppLock.getState().load();
+    return watchAppLock();
+  }, []);
+  // the lock state is known before the splash hides, so the app never flashes its numbers before locking
+  const isReady = hydrated && fontsLoaded && ready && tourSeen !== null && lockLoaded;
 
   useEffect(() => {
     if (isReady) SplashScreen.hideAsync();
@@ -82,6 +91,11 @@ function AppStack({ fontsLoaded, queryClient }: { fontsLoaded: boolean; queryCli
       clearAlertNotifications().catch(() => {});
     }
   }, [token, queryClient]);
+
+  // The lock belongs to the signed-in account on this phone: signing out turns it off (only once both stores have loaded).
+  useEffect(() => {
+    if (hydrated && lockLoaded && !token && useAppLock.getState().enabled) useAppLock.getState().disable();
+  }, [hydrated, lockLoaded, token]);
 
   // Home-screen widgets follow sign-in/out and the theme, and catch up whenever the app comes back to the foreground.
   useEffect(() => {
@@ -138,6 +152,7 @@ function AppStack({ fontsLoaded, queryClient }: { fontsLoaded: boolean; queryCli
         {(signedIn || tourSeen) && <Stack.Screen name="walkthrough" options={{ animation: 'fade' }} />}
       </Stack>
       <ConfirmHost />
+      {signedIn && locked && <LockScreen />}
     </NavThemeProvider>
   );
 }

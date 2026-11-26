@@ -1,15 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, type Href } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Image, Linking, Pressable, Switch, Text, View } from 'react-native';
 
+import { FingerprintIcon } from '@/components/lock-screen';
 import { Logo } from '@/components/logo';
 import { SavingsRuleField } from '@/components/savings-rule';
 import { confirm } from '@/components/confirm';
 import { Screen } from '@/components/screen';
 import { Button, Card, Chip, ErrorNote, Input, T } from '@/components/ui';
 import { api, API_URL } from '@/lib/api';
+import { LOCK_AFTER_OPTIONS, lockSupport, useAppLock } from '@/lib/app-lock';
 import { useAuth } from '@/lib/auth-store';
 import { currentMonth, money } from '@/lib/format';
 import { pinAlertsEnabled, setPinAlerts, syncAlertNotifications } from '@/lib/notify';
@@ -36,6 +38,9 @@ export default function SettingsScreen() {
   const [startingBalance, setStartingBalance] = useState(String(user?.savingsStartingBalance ?? 0));
   const [pinned, setPinned] = useState(true);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  // the Save button is for the form fields; a switch (like gold funds) saves itself and shouldn't bring it up
+  const [formSave, setFormSave] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
   useEffect(() => {
     pinAlertsEnabled().then(setPinned);
   }, []);
@@ -101,26 +106,29 @@ export default function SettingsScreen() {
       {/* notifications */}
       <Card style={{ gap: S.md }}>
         <T variant="label">Notifications</T>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <T style={{ fontSize: 15 }}>Pin money alerts</T>
-            <T variant="small">Keeps your most urgent alert (like being over budget) in the notification shade until it&apos;s resolved. &quot;Clear all&quot; won&apos;t remove it.</T>
-          </View>
-          <Switch
-            value={pinned}
-            onValueChange={(v) => {
-              setPinned(v);
-              setPinAlerts(v).then(() => {
-                const data = qc.getQueryData<Insights>(['insights', currentMonth()]);
-                if (data) syncAlertNotifications(data).catch(() => {});
-              });
-            }}
-            trackColor={{ true: alpha(c.brand, 0.45), false: c.lineStrong }}
-            thumbColor={pinned ? c.brand : c.subtle}
-            accessibilityLabel="Pin money alerts"
-          />
-        </View>
+        <SettingRow
+          title="Pin money alerts"
+          desc="Keep your most urgent alert in the notification shade."
+          right={
+            <Switch
+              value={pinned}
+              onValueChange={(v) => {
+                setPinned(v);
+                setPinAlerts(v).then(() => {
+                  const data = qc.getQueryData<Insights>(['insights', currentMonth()]);
+                  if (data) syncAlertNotifications(data).catch(() => {});
+                });
+              }}
+              trackColor={{ true: alpha(c.brand, 0.45), false: c.lineStrong }}
+              thumbColor={pinned ? c.brand : c.subtle}
+              accessibilityLabel="Pin money alerts"
+            />
+          }
+        />
+        <Points items={[{ icon: '⚠️', text: 'For example, being over budget' }, { icon: '📌', text: 'Stays until it’s resolved, even after “Clear all”' }]} />
       </Card>
+
+      <SecurityCard />
 
       {/* categories */}
       <Pressable onPress={() => router.push('/categories' as Href)} accessibilityRole="button">
@@ -139,21 +147,27 @@ export default function SettingsScreen() {
       {/* investments */}
       <Card style={{ gap: S.md }}>
         <T variant="label">Investments</T>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
-          <View style={{ flex: 1, gap: 2 }}>
-            <T style={{ fontSize: 15 }}>Count gold funds as Gold</T>
-            <T variant="small">Gold mutual funds and gold ETFs (like SBI Gold Fund or GOLDBEES) sit under Gold in your tabs and allocation. Their value still comes from NAV or market price.</T>
-          </View>
-          <Switch
-            value={user.goldFundsAsGold ?? true}
-            disabled={update.isPending}
-            onValueChange={(v) => update.mutate({ goldFundsAsGold: v })}
-            trackColor={{ true: alpha(c.brand, 0.45), false: c.lineStrong }}
-            thumbColor={(user.goldFundsAsGold ?? true) ? c.brand : c.subtle}
-            accessibilityLabel="Count gold funds as Gold"
-          />
-        </View>
-        <T variant="small">A single holding can still be moved by hand from its settings (“Counts as”).</T>
+        <SettingRow
+          title="Count gold funds as Gold"
+          desc="Gold mutual funds and ETFs show under Gold."
+          right={
+            <Switch
+              value={user.goldFundsAsGold ?? true}
+              disabled={update.isPending}
+              onValueChange={(v) => update.mutate({ goldFundsAsGold: v })}
+              trackColor={{ true: alpha(c.brand, 0.45), false: c.lineStrong }}
+              thumbColor={(user.goldFundsAsGold ?? true) ? c.brand : c.subtle}
+              accessibilityLabel="Count gold funds as Gold"
+            />
+          }
+        />
+        <Points
+          items={[
+            { icon: '🪙', text: 'For example, SBI Gold Fund or GOLDBEES' },
+            { icon: '📈', text: 'Value still comes from the NAV or market price' },
+            { icon: '✋', text: 'Move one holding by hand: open it → “Counts as”' },
+          ]}
+        />
       </Card>
 
       {/* save first */}
@@ -210,19 +224,37 @@ export default function SettingsScreen() {
       </Pressable>
 
       {/* widgets */}
-      <Card style={{ gap: S.sm }}>
+      <Card style={{ gap: S.md }}>
         <T variant="label">Home-screen widgets</T>
-        <T variant="muted">Long-press your home screen → Widgets → ArthOS. Tap the eye on a widget to hide amounts; long-press it → Settings for its theme.</T>
+        <Points
+          numbered
+          items={[
+            { text: 'Long-press your home screen → Widgets → ArthOS' },
+            { text: 'Tap the eye on a widget to hide or show amounts' },
+            { text: 'Long-press a widget → Settings to change its theme' },
+          ]}
+        />
       </Card>
 
-      {(dirty || update.isSuccess || update.error) && (
+      {(dirty || justSaved || (formSave && update.error)) && (
         <View style={{ gap: S.sm }}>
-          <ErrorNote message={update.error?.message} />
+          <ErrorNote message={formSave ? update.error?.message : undefined} />
           <Button
             title={dirty ? 'Save changes' : 'Saved ✓'}
             loading={update.isPending}
             disabled={!dirty}
-            onPress={() => update.mutate({ name: name.trim() || user.name, currency, savingsMode, savingsValue: Number(savingsValue) || 0, savingsStartingBalance: Number(startingBalance) || 0 })}
+            onPress={() => {
+              setFormSave(true);
+              update.mutate(
+                { name: name.trim() || user.name, currency, savingsMode, savingsValue: Number(savingsValue) || 0, savingsStartingBalance: Number(startingBalance) || 0 },
+                {
+                  onSuccess: () => {
+                    setJustSaved(true);
+                    setTimeout(() => setJustSaved(false), 2500);
+                  },
+                },
+              );
+            }}
           />
         </View>
       )}
@@ -266,6 +298,104 @@ export default function SettingsScreen() {
         </Text>
       </View>
     </Screen>
+  );
+}
+
+/** App lock: off by default, turned on only after a successful fingerprint/screen-lock check. Stored on this phone. */
+function SecurityCard() {
+  const { c } = useTheme();
+  const { enabled, lockAfter, enable, disable, setLockAfter } = useAppLock();
+  const [support, setSupport] = useState<'none' | 'secret' | 'biometric' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    lockSupport().then(setSupport);
+  }, []);
+  const unavailable = support === 'none' && !enabled;
+
+  const toggle = async (v: boolean) => {
+    setError(null);
+    if (!v) return disable();
+    setBusy(true);
+    const r = await enable();
+    setBusy(false);
+    if (!r.ok && r.error) setError(r.error);
+  };
+
+  return (
+    <Card style={{ gap: S.md }}>
+      <T variant="label">Security</T>
+      <SettingRow
+        icon={<FingerprintIcon size={22} color={c.brand} />}
+        title="App lock"
+        desc={unavailable ? 'Set up a fingerprint or screen lock on your phone first.' : support === 'secret' ? 'Ask for your phone’s PIN or pattern.' : 'Ask for your fingerprint or phone PIN.'}
+        right={
+          <Switch
+            value={enabled}
+            disabled={busy || unavailable}
+            onValueChange={toggle}
+            trackColor={{ true: alpha(c.brand, 0.45), false: c.lineStrong }}
+            thumbColor={enabled ? c.brand : c.subtle}
+            accessibilityLabel="App lock"
+          />
+        }
+      />
+      {error && <Text style={{ color: c.expense, fontFamily: F.uiMedium, fontSize: 13 }}>{error}</Text>}
+      {enabled && (
+        <View style={{ gap: S.sm }}>
+          <T variant="label">Lock again after</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: S.sm }}>
+            {LOCK_AFTER_OPTIONS.map((o) => (
+              <Chip key={o.value} label={o.label} active={lockAfter === o.value} onPress={() => setLockAfter(o.value)} />
+            ))}
+          </View>
+          <T variant="small">{lockAfter === 0 ? 'Asks every time you open ArthOS.' : `Asks after ${LOCK_AFTER_OPTIONS.find((o) => o.value === lockAfter)?.label ?? ''} away from ArthOS.`}</T>
+        </View>
+      )}
+      <Points
+        items={[
+          { icon: '📸', text: 'Covers screenshots shared from Google Pay or PhonePe: unlock once and the screenshot waits on Scan' },
+          { icon: '🏠', text: 'Widgets aren’t locked. Use the eye on a widget to hide amounts' },
+          { icon: '🔒', text: 'Your fingerprint stays on your phone' },
+        ]}
+      />
+    </Card>
+  );
+}
+
+/** A setting: optional icon, a title, one short line, and its control on the right. */
+function SettingRow({ icon, title, desc, right }: { icon?: ReactNode; title: string; desc: string; right: ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: S.md }}>
+      {icon && <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: alpha(c.brand, 0.12), alignItems: 'center', justifyContent: 'center' }}>{icon}</View>}
+      <View style={{ flex: 1, gap: 2 }}>
+        <T style={{ fontSize: 15 }}>{title}</T>
+        <T variant="small">{desc}</T>
+      </View>
+      {right}
+    </View>
+  );
+}
+
+/** Short facts or steps under a setting, one per line, instead of a paragraph. */
+function Points({ items, numbered }: { items: { icon?: string; text: string }[]; numbered?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ backgroundColor: alpha(c.fg, 0.03), borderRadius: R.md, paddingVertical: S.sm + 2, paddingHorizontal: S.md, gap: 8 }}>
+      {items.map((it, i) => (
+        <View key={it.text} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+          <View style={{ width: 20, alignItems: 'center', paddingTop: 1 }}>
+            {numbered ? (
+              <Text style={{ color: c.brand, fontFamily: F.uiSemibold, fontSize: 13 }}>{i + 1}</Text>
+            ) : (
+              <Text style={{ fontSize: 13 }}>{it.icon ?? '•'}</Text>
+            )}
+          </View>
+          <Text style={{ flex: 1, color: c.muted, fontFamily: F.ui, fontSize: 13, lineHeight: 19 }}>{it.text}</Text>
+        </View>
+      ))}
+    </View>
   );
 }
 
